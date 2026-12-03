@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -183,8 +183,14 @@ globalThis.fetch = async (input) => {
   return new Response(
     JSON.stringify({
       data: [
-        { id: "vendor/model-a", owned_by: "vendor" },
+        {
+          id: "vendor/model-a",
+          owned_by: "vendor",
+          thinking_levels: ["none", "low", "max", "low", null, ""],
+        },
         { id: "vendor/model-b", owned_by: "vendor" },
+        { id: "legacy-combo", owned_by: "combo" },
+        { id: "explicit-combo", owned_by: "combo", thinking_levels: [] },
       ],
     }),
     { status: 200, headers: { "content-type": "application/json" } },
@@ -193,8 +199,9 @@ globalThis.fetch = async (input) => {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+let cleanup;
 try {
-  const cleanup = await nineRouterV2.setup(context);
+  cleanup = await nineRouterV2.setup(context);
   await delay(10);
 
   // Simulate ConfigProviderPlugin registering a configured provider late.
@@ -212,18 +219,37 @@ try {
   const deadline = Date.now() + 2000;
   while (
     Date.now() < deadline &&
-    (providerRecords.get("9router-inferhub")?.models.size ?? 0) < 2
+    (providerRecords.get("9router-inferhub")?.models.size ?? 0) < 4
   ) {
     await delay(20);
   }
 
   assert.equal(
     providerRecords.get("9router-inferhub")?.models.size,
-    2,
+    4,
     "late config provider should receive discovered models",
   );
-  await cleanup();
+  const models = providerRecords.get("9router-inferhub").models;
+  assert.deepEqual(
+    models.get("vendor/model-a").variants.map(({ id, body }) => [id, body?.reasoning_effort]),
+    [["none", "none"], ["low", "low"], ["max", "max"]],
+    "9Router's declared thinking levels should select the corresponding request effort",
+  );
+  assert.deepEqual(models.get("vendor/model-b").variants, []);
+  assert.ok(models.get("legacy-combo").variants.some(({ id }) => id === "high"));
+  assert.deepEqual(models.get("explicit-combo").variants, []);
   console.log("V2 late config-provider lifecycle checks passed");
 } finally {
   globalThis.fetch = originalFetch;
+  await cleanup?.();
 }
+
+const { readDiscoveryCache, readStaleDiscoveryCache } = await import("./dist/cache.js");
+const cacheURL = "https://offline-router.test/v1";
+const cacheDir = join(process.env.XDG_CACHE_HOME, "opencode-9router");
+const cacheFile = join(cacheDir, `discovery-9router-${Buffer.from(cacheURL).toString("base64url")}.json`);
+const legacyModels = { "vendor/model-a": { name: "Previously discovered model" } };
+await mkdir(cacheDir, { recursive: true });
+await writeFile(cacheFile, JSON.stringify({ v: 3, models: legacyModels }));
+assert.equal(readDiscoveryCache(cacheURL, 60_000, "9router"), null);
+assert.deepEqual(readStaleDiscoveryCache(cacheURL, "9router"), legacyModels);

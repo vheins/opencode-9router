@@ -59,7 +59,8 @@ The plugin will auto-discover models from `http://localhost:20128` (default).
 - **Stale fallback** — If the backend is unreachable, returns cached models instead of failing
 - **Configurable timeout** — Adjustable discovery timeout (default 30s) for slow backends
 - **Dynamic model list** — All models from 9Router are available, including custom combos
-- **Combo multimodal defaults** — Combo models (`owned_by: "combo"`) that expose no capability info are forced to accept text/image/audio input with tool calling, reasoning, 256K context, 128K output, and `low`/`medium`/`high`/`xhigh`/`max`/`minimal`/`thinking` variants
+- **Advertised thinking levels (V2)** — When a model row in `/v1/models` includes a `thinking_levels` array, the picker uses those levels. An empty array yields an empty picker. Responses without the field retain the existing variant behavior.
+- **Combo multimodal defaults** — Combo models (`owned_by: "combo"`) that expose no capability info are forced to accept text/image/audio input with tool calling, reasoning, 256K context and 128K output. They get the existing `low`/`medium`/`high`/`xhigh`/`max`/`minimal`/`thinking` variants unless OpenCode V2 has an advertised levels array.
 - **OpenAI-compatible** — Uses `@ai-sdk/openai-compatible` (V1) / `@opencode/ai/providers/openai-compatible` (V2)
 - **Type-safe** — Uses the `config` hook (V1) / provider transforms (V2) for provider registration that conforms to the OpenCode config schema
 

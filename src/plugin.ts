@@ -77,7 +77,9 @@ export const NineRouterPlugin: Plugin = async ({ client }: PluginInput) => {
           entry.name ??= key;
           entry.api = apiURL;
           entry.options = { ...(entry.options as Record<string, unknown>), baseURL: apiURL };
-          entry.models = discovered ?? {};
+          entry.models = Object.fromEntries(
+            Object.entries(discovered ?? {}).map(([id, { thinkingLevels: _levels, ...legacyModel }]) => [id, legacyModel]),
+          );
 
           return { key, discovered, apiURL };
         }),

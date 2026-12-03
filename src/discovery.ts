@@ -52,7 +52,7 @@ export async function discoverModels(
     log("info", `[discovery] Fetch OK (${response.status}) for ${baseURL}`);
 
     const data = (await response.json()) as {
-      data?: Array<{ id: string; owned_by?: string }>;
+      data?: Array<{ id: string; owned_by?: string; thinking_levels?: unknown }>;
     };
     if (!data.data || !Array.isArray(data.data) || data.data.length === 0) {
       throw new Error(`Empty or invalid response data from ${apiURL}/models`);
@@ -62,7 +62,13 @@ export async function discoverModels(
     const modelIds: string[] = [];
     const comboIds = new Set<string>();
     for (const model of data.data) {
-      models[model.id] = { name: formatModelName(model.id) };
+      const config: ModelConfig = { name: formatModelName(model.id) };
+      if (Array.isArray(model.thinking_levels)) {
+        config.thinkingLevels = [...new Set(model.thinking_levels.filter(
+          (level): level is string => typeof level === "string" && /^[a-z][a-z0-9_-]*$/.test(level),
+        ))];
+      }
+      models[model.id] = config;
       modelIds.push(model.id);
       if (isComboModel(model.id, model.owned_by)) {
         comboIds.add(model.id);
