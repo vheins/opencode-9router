@@ -34,10 +34,15 @@ function mapOutputModalities(config: ModelConfig): string[] {
 }
 
 /**
- * Map the V1 `variants` record (`{ low: { reasoningEffort: "low" } }`) into the
- * V2 array shape (`[{ id, settings }]`). Returns an empty array when absent.
+ * Prefer 9Router's declared levels. Older responses retain legacy variants.
  */
 function mapVariants(config: ModelConfig): Model.Info["variants"] {
+  if (config.thinkingLevels !== undefined) {
+    return config.thinkingLevels.map((level) => ({
+      id: Model.VariantID.make(level),
+      body: { reasoning_effort: level },
+    }));
+  }
   if (!config.variants) {
     return [];
   }
