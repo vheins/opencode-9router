@@ -236,6 +236,8 @@ opencode
 | `cache`                 | `boolean`   | `true`      | Cache discovery results to `~/.cache/opencode-9router/` |
 | `cacheTTL`              | `number`    | `10800000` (3h) | Cache TTL in milliseconds                           |
 | `discoveryTimeout`      | `number`    | `30000` (30s)  | Timeout for `/v1/models` request in milliseconds     |
+| `excludeModels`         | `string[]`  | `[]`        | Glob patterns (`*` wildcard, case-insensitive) of model IDs to hide |
+| `modelOverrides`        | `object`    | `{}`        | Per-model config overrides keyed by exact model ID (e.g. custom token limits) |
 
 ### Example with cache and timeout tuning
 
@@ -263,6 +265,44 @@ opencode
   }
 }
 ```
+
+### Model curation: hide models and override limits
+
+9Router can expose a very large catalog (every provider lane plus combos). Use
+`excludeModels` to hide what you never want in the picker, and `modelOverrides`
+to pin real limits on models the router reports generically (a local-only combo,
+for example, should not advertise a frontier context window).
+
+```json
+{
+  "provider": {
+    "9router": {
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "http://localhost:20128/v1",
+        "excludeModels": ["NSFW", "paid/*"],
+        "modelOverrides": {
+          "LocalOnly": { "limit": { "context": 32768, "output": 8192 } }
+        }
+      }
+    }
+  }
+}
+```
+
+- **Matching:** `excludeModels` entries are globs — `*` matches any run of
+  characters, matching is case-insensitive and anchored to the whole model ID.
+  `NSFW` hides exactly `NSFW`, not `nsfw-chat`; `nvidia/*` hides the whole lane.
+- **Overrides** are keyed by exact model ID and merged over the discovered
+  config; `limit` merges per field, so setting `output` alone keeps the
+  discovered `context`.
+- **Cache behavior:** the discovery cache stores the raw inventory and curation
+  is applied on every read. Changing these options takes effect on the next
+  load — no cache expiry wait, no manual cache clear.
+- Both V1 (`provider` + `options`) and V2 (`providers` + plugin `options`) are
+  supported. In V2 the options may live on the plugin (applies to every
+  `9router*` provider) or on an individual `providers[]` entry, where an entry's
+  `excludeModels` replaces the global list and `modelOverrides` merge per ID.
 
 ### Disable cache
 

@@ -3,6 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const packageJson = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 const require = createRequire(import.meta.url);
@@ -21,7 +22,7 @@ assert.equal(packageEntry.default.id, "9router");
 assert.equal(typeof packageEntry.default.setup, "function");
 assert.equal(typeof packageEntry.default.server, "function");
 
-assert.equal(require.resolve("@vheins/opencode-9router/server"), new URL("./dist/index.js", import.meta.url).pathname);
+assert.equal(require.resolve("@vheins/opencode-9router/server"), fileURLToPath(new URL("./dist/index.js", import.meta.url)));
 
 console.log("V2 entrypoint and package export checks passed");
 
