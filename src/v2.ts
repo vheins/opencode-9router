@@ -8,6 +8,8 @@ import {
   PROVIDER_DISPLAY_NAME,
 } from "./constants.js";
 import { discoverModels, type DiscoveryLogger } from "./discovery.js";
+import type { CurationOptions } from "./curation.js";
+import { mergeCuration, normalizeCuration } from "./curation.js";
 import { ensureAPIPath, normalizeBaseURL } from "./utils.js";
 import { toModelInfos } from "./v2-map.js";
 
@@ -38,6 +40,7 @@ interface ProviderTarget {
   cacheEnabled: boolean;
   cacheTTL: number;
   discoveryTimeout: number;
+  curation: CurationOptions;
 }
 
 /** Captured, pre-loaded discovery data replayed by the synchronous transform. */
@@ -150,6 +153,7 @@ function resolveTargets(
   const optCache = asBoolean(options.cache) ?? true;
   const optCacheTTL = asNumber(options.cacheTTL) ?? DISCOVERY_CACHE_TTL;
   const optTimeout = asNumber(options.discoveryTimeout) ?? DISCOVERY_TIMEOUT;
+  const optCuration = normalizeCuration(options);
 
   // 1. Explicit `providers` array from plugin options.
   const optProviders = Array.isArray(options.providers) ? options.providers : [];
@@ -167,6 +171,7 @@ function resolveTargets(
       cacheEnabled: asBoolean(entry.cache) ?? optCache,
       cacheTTL: asNumber(entry.cacheTTL) ?? optCacheTTL,
       discoveryTimeout: asNumber(entry.discoveryTimeout) ?? optTimeout,
+      curation: mergeCuration(optCuration, normalizeCuration(entry)),
     });
   }
 
@@ -185,6 +190,7 @@ function resolveTargets(
       cacheEnabled: optCache,
       cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
+      curation: optCuration,
     });
   }
 
@@ -198,6 +204,7 @@ function resolveTargets(
       cacheEnabled: optCache,
       cacheTTL: optCacheTTL,
       discoveryTimeout: optTimeout,
+      curation: optCuration,
     });
   }
 
@@ -263,6 +270,7 @@ export const nineRouterV2: Plugin.Plugin = Plugin.define({
             target.discoveryTimeout,
             target.key,
             log,
+            target.curation,
           );
           if (models) {
             log(
