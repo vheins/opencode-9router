@@ -1,6 +1,6 @@
-import type { ModelConfig } from "./types.js";
+import type { ModelConfig, RouterModelInfo } from "./types.js";
 import { readDiscoveryCache, readStaleDiscoveryCache, writeDiscoveryCache } from "./cache.js";
-import { forceComboConfig, isComboModel, resolveCapabilitiesBatch } from "./capabilities.js";
+import { forceComboConfig, isComboModel, mapRouterCapabilities, resolveCapabilitiesBatch } from "./capabilities.js";
 import { ensureAPIPath, formatModelName } from "./utils.js";
 
 // ── Model Discovery ─────────────────────────────────────────
@@ -12,8 +12,8 @@ export type DiscoveryLogger = (
 ) => Promise<void>;
 
 /**
- * Discover models from a 9Router-compatible API, enriching each model with
- * capabilities from the models.dev catalog and the per-model API. Results are
+ * Discover models from a 9Router-compatible API. Use the catalog and per-model
+ * lookup to fill gaps in exact route metadata. Results are
  * cached; an expired cache entry is used as fallback when the fetch fails.
  */
 export async function discoverModels(
@@ -52,7 +52,7 @@ export async function discoverModels(
     log("info", `[discovery] Fetch OK (${response.status}) for ${baseURL}`);
 
     const data = (await response.json()) as {
-      data?: Array<{ id: string; owned_by?: string }>;
+      data?: RouterModelInfo[];
     };
     if (!data.data || !Array.isArray(data.data) || data.data.length === 0) {
       throw new Error(`Empty or invalid response data from ${apiURL}/models`);
@@ -71,23 +71,14 @@ export async function discoverModels(
 
     // Enrich with capabilities
     const capabilities = await resolveCapabilitiesBatch(modelIds, apiURL, apiKey, comboIds);
-    for (const [id, caps] of Object.entries(capabilities)) {
-      if (models[id]) {
-        Object.assign(models[id], caps);
-      }
-    }
-
-    // Default: tool_call is true for API-discovered models
-    for (const config of Object.values(models)) {
-      config.tool_call = config.tool_call ?? true;
-    }
-
-    // Combos with no real capability info get forced multimodal defaults.
-    for (const id of comboIds) {
-      const config = models[id];
-      if (config && !capabilities[id]) {
-        Object.assign(config, forceComboConfig());
-      }
+    for (const model of data.data) {
+      // Keep existing combo defaults (including their variants) as fallback.
+      // The exact route's declarations still override conflicting fields.
+      const fallback = capabilities[model.id] ?? (comboIds.has(model.id) ? forceComboConfig() : {});
+      const config = models[model.id];
+      Object.assign(config, mapRouterCapabilities(model, fallback));
+      config.tool_call ??= true;
+      if (model.capabilities?.reasoning === false) delete config.variants;
     }
 
     // ── Cache write on success ──

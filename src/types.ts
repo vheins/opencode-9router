@@ -17,6 +17,8 @@ export type ModelLimits = {
 };
 
 /** OpenCode model config fragment generated per discovered model. */
+export type ModelModality = "text" | "audio" | "image" | "video" | "pdf";
+
 export type ModelConfig = {
   name: string;
   attachment?: boolean;
@@ -24,8 +26,8 @@ export type ModelConfig = {
   temperature?: boolean;
   tool_call?: boolean;
   modalities?: {
-    input: Array<"text" | "audio" | "image" | "video" | "pdf">;
-    output: Array<"text" | "audio" | "image" | "video" | "pdf">;
+    input: ModelModality[];
+    output: ModelModality[];
   };
   interleaved?: true | { field: "reasoning" | "reasoning_content" | "reasoning_details" };
   limit?: ModelLimits;
@@ -36,15 +38,20 @@ export type ModelConfig = {
 };
 
 /**
- * Model metadata returned by the 9Router `/models/info` endpoint. Capability
+ * Model metadata returned by `/models` and `/models/info`. Capability
  * flags live under `capabilities`; token limits appear both nested there and
  * as top-level `context_length` / `max_completion_tokens` on bulk responses.
  */
 export interface RouterModelInfo {
   id: string;
+  owned_by?: string;
   capabilities?: {
     vision?: boolean;
     audioInput?: boolean;
+    videoInput?: boolean;
+    pdf?: boolean;
+    audioOutput?: boolean;
+    imageOutput?: boolean;
     tools?: boolean;
     reasoning?: boolean;
     search?: boolean;
@@ -53,6 +60,10 @@ export interface RouterModelInfo {
   };
   context_length?: TokenLimitValue;
   max_completion_tokens?: TokenLimitValue;
+  input_modalities?: string[];
+  output_modalities?: string[];
+  modalities?: { input?: string[]; output?: string[] };
+  architecture?: { input_modalities?: string[]; output_modalities?: string[] };
 }
 
 /**
