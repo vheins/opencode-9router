@@ -9,14 +9,9 @@ export const DEFAULT_CONTEXT_LIMIT = 200000;
 /** Fallback max output tokens when a discovered model reports no limit. */
 export const DEFAULT_OUTPUT_LIMIT = 32000;
 
-/**
- * Build the V2 capability input modality list from a V1 config. `text` is
- * always present (V2 requires it); `attachment` implies image input; any
- * explicit modalities from discovery are carried through verbatim.
- */
+/** Use the advertised inputs and retain the image flag for legacy configs. */
 function mapInputModalities(config: ModelConfig): string[] {
-  const modalities = new Set<string>(config.modalities?.input ?? []);
-  modalities.add("text");
+  const modalities = new Set<string>(config.modalities?.input ?? ["text"]);
   if (config.attachment) {
     modalities.add("image");
   }
@@ -24,13 +19,10 @@ function mapInputModalities(config: ModelConfig): string[] {
 }
 
 /**
- * Build the V2 capability output modality list from a V1 config. Defaults to
- * `["text"]` and guarantees `text` is present.
+ * Build the V2 capability output modality list from a V1 config.
  */
 function mapOutputModalities(config: ModelConfig): string[] {
-  const modalities = new Set<string>(config.modalities?.output ?? []);
-  modalities.add("text");
-  return Array.from(modalities);
+  return config.modalities?.output ?? ["text"];
 }
 
 /**

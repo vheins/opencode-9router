@@ -1,4 +1,4 @@
-import type { ModelConfig, ModelsDevEntry, RouterModelInfo } from "./types.js";
+import type { ModelConfig, ModelModality, ModelsDevEntry, RouterModelInfo } from "./types.js";
 import {
   COMBO_CONTEXT_WINDOW,
   COMBO_MAX_OUTPUT,
@@ -80,51 +80,70 @@ async function fetchModelInfo(
   return null;
 }
 
-/**
- * Map 9Router model info into an OpenCode model config fragment.
- * Only present capabilities are copied; limit fields are validated as
- * positive integers and emitted only as a complete context+output pair,
- * which OpenCode's config schema requires.
- */
-export function mapRouterCapabilities(info: RouterModelInfo): Partial<ModelConfig> {
-  const config: Partial<ModelConfig> = {};
-  const inputModalities: Set<"text" | "audio" | "image" | "video" | "pdf"> = new Set(["text"]);
+const INPUT_FLAGS = [["vision", "image"], ["audioInput", "audio"], ["videoInput", "video"], ["pdf", "pdf"]] as const;
+const OUTPUT_FLAGS = [["imageOutput", "image"], ["audioOutput", "audio"]] as const;
 
-  if (info.capabilities) {
-    if (info.capabilities.vision) {
-      config.attachment = true;
-      inputModalities.add("image");
-    }
-    if (info.capabilities.tools) {
-      config.tool_call = true;
-    }
-    if (info.capabilities.reasoning) {
-      config.reasoning = true;
-    }
-    if (info.capabilities.audioInput) {
-      inputModalities.add("audio");
+function readModalities(values: unknown): ModelModality[] | undefined {
+  if (!Array.isArray(values)) return undefined;
+  if (!values.length) return [];
+  const modalities = new Set<ModelModality>();
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const type = value === "application/pdf" ? "pdf" : value.split("/", 1)[0];
+    if (type === "text" || type === "audio" || type === "image" || type === "video" || type === "pdf") {
+      modalities.add(type);
     }
   }
+  return modalities.size ? [...modalities] : undefined;
+}
 
-  if (inputModalities.size > 1) {
-    config.modalities = { input: Array.from(inputModalities), output: ["text"] };
+/** Apply only valid fields, retaining independent settings from fallback discovery. */
+export function mapRouterCapabilities(
+  info: RouterModelInfo,
+  fallback?: Partial<ModelConfig>,
+): Partial<ModelConfig> {
+  const config = { ...fallback };
+  const caps = info.capabilities;
+  const isBulk = fallback !== undefined;
+  const declaredInput = readModalities(info.input_modalities)
+    ?? readModalities(info.architecture?.input_modalities)
+    ?? readModalities(info.modalities?.input);
+  const declaredOutput = readModalities(info.output_modalities)
+    ?? readModalities(info.architecture?.output_modalities)
+    ?? readModalities(info.modalities?.output);
+  const input = new Set<ModelModality>(declaredInput ?? fallback?.modalities?.input ?? ["text"]);
+  const outputModalities = new Set<ModelModality>(declaredOutput ?? fallback?.modalities?.output ?? ["text"]);
+  if (!declaredInput && fallback?.attachment) input.add("image");
+  for (const [field, modality] of INPUT_FLAGS) {
+    if (caps?.[field] === true) input.add(modality);
+    else if (caps?.[field] === false) input.delete(modality);
   }
+  for (const [field, modality] of OUTPUT_FLAGS) {
+    if (caps?.[field] === true) outputModalities.add(modality);
+    else if (caps?.[field] === false) outputModalities.delete(modality);
+  }
+  if (declaredInput || typeof caps?.vision === "boolean") config.attachment = input.has("image");
+  if (declaredInput || declaredOutput || fallback?.modalities || input.size > 1 || outputModalities.size > 1) {
+    config.modalities = { input: [...input], output: [...outputModalities] };
+  }
+  // Keep the legacy heuristic defaults. Only the exact bulk route can use a
+  // negative flag to override the discovered tool and reasoning settings.
+  if (caps?.tools === true || (isBulk && caps?.tools === false)) config.tool_call = caps.tools;
+  if (caps?.reasoning === true || (isBulk && caps?.reasoning === false)) config.reasoning = caps.reasoning;
+  if (typeof caps?.search === "boolean") config.search = caps.search;
 
-  // Context window / max output limits. OpenCode's context-usage percentage
-  // is computed from `limit.context`; without it, the UI always shows 0%
-  // used. 9Router exposes these both nested under `capabilities` and as
-  // top-level `context_length` / `max_completion_tokens` fields.
-  //
-  // OpenCode's config schema requires BOTH `limit.context` and `limit.output`
-  // whenever `limit` is present, so a context-only limit is rejected at config
-  // load. Image models (e.g. flux-kontext-max) report `output: 0`, which
-  // toPositiveInt rejects; emit a limit only when both bounds are valid.
-  const contextWindow = info.capabilities?.contextWindow ?? info.context_length;
-  const context = toPositiveInt(contextWindow);
-  const maxOutput = info.capabilities?.maxOutput ?? info.max_completion_tokens;
-  const output = toPositiveInt(maxOutput);
+  // The bulk top-level limits describe the route, including the lowest limit
+  // among combo fallbacks. Nested limits retain precedence for legacy lookups.
+  const bulkContext = toPositiveInt(info.context_length);
+  const bulkOutput = toPositiveInt(info.max_completion_tokens);
+  const context = (isBulk ? bulkContext : undefined) ?? toPositiveInt(caps?.contextWindow) ?? bulkContext ?? fallback?.limit?.context;
+  const output = (isBulk ? bulkOutput : undefined) ?? toPositiveInt(caps?.maxOutput) ?? bulkOutput ?? fallback?.limit?.output;
   if (context !== undefined && output !== undefined) {
     config.limit = { context, output };
+  } else if (isBulk && context !== undefined) {
+    config.limit = { context };
+  } else if (isBulk && output !== undefined) {
+    config.limit = { output };
   }
 
   return config;
@@ -161,14 +180,13 @@ function catalogLastSegment(catalogId: string): string {
 
 /** Project a models.dev entry onto the RouterModelInfo shape. */
 function toRouterModelInfo(entry: ModelsDevEntry): RouterModelInfo {
-  const inputModalities = entry.modalities?.input ?? [];
   return {
     id: entry.id,
+    modalities: entry.modalities,
     capabilities: {
-      vision: entry.attachment ?? inputModalities.includes("image"),
-      tools: entry.tool_call ?? false,
-      reasoning: entry.reasoning ?? false,
-      audioInput: inputModalities.includes("audio"),
+      vision: entry.attachment,
+      tools: entry.tool_call,
+      reasoning: entry.reasoning,
       // models.dev exposes token limits at the entry's top level as
       // limit.context / limit.output. Mirror them onto the capabilities
       // fields mapRouterCapabilities reads so they reach config.limit

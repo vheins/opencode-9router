@@ -72,17 +72,16 @@ export function readDiscoveryCache(
 }
 
 /**
- * Parse a discovery cache file, accepting only entries written by the current
- * DISCOVERY_CACHE_VERSION. Legacy (bare, unversioned) or future entries are
- * treated as a miss so the model list is refetched with current logic.
+ * Read the current format. The last published format may be used offline
+ * while the gateway is unavailable.
  */
-function parseDiscoveryCache(raw: string): Record<string, ModelConfig> | null {
+function parseDiscoveryCache(raw: string, allowPrevious = false): Record<string, ModelConfig> | null {
   const parsed = JSON.parse(raw) as DiscoveryCacheEnvelope | Record<string, ModelConfig>;
   const envelope = parsed as DiscoveryCacheEnvelope;
   if (
     envelope &&
     typeof envelope === "object" &&
-    envelope.v === DISCOVERY_CACHE_VERSION &&
+    (envelope.v === DISCOVERY_CACHE_VERSION || (allowPrevious && envelope.v === 3)) &&
     envelope.models &&
     typeof envelope.models === "object"
   ) {
@@ -101,7 +100,7 @@ export function readStaleDiscoveryCache(
   const cacheFile = discoveryCacheFile(baseURL, providerKey);
   try {
     if (existsSync(cacheFile)) {
-      return parseDiscoveryCache(readFileSync(cacheFile, "utf-8"));
+      return parseDiscoveryCache(readFileSync(cacheFile, "utf-8"), true);
     }
   } catch {
     // Corrupted or unreadable — ignore
